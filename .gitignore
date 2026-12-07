@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+
+# Generated at run time
+logs/
+scored_customers.csv
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
