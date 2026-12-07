@@ -50,11 +50,38 @@ def to_json_value(value):
     return value
 
 
+def wait_for_api(url, logger, max_wait=60.0):
+    """Wait until the API answers (it can take a few seconds to load the model)."""
+    health_url = url.rsplit("/", 1)[0] + "/health"
+    deadline = time.time() + max_wait
+    while time.time() < deadline:
+        try:
+            if requests.get(health_url, timeout=2).status_code == 200:
+                return True
+        except requests.RequestException:
+            pass
+        time.sleep(1)
+    logger.warning("API at %s did not answer within %.0f s; trying anyway", health_url, max_wait)
+    return False
+
+
+def post_with_retry(session, url, payload, timeout, retries=1):
+    """POST once, retrying a connection error once before giving up."""
+    for attempt in range(retries + 1):
+        try:
+            return session.post(url, json=payload, timeout=timeout)
+        except requests.ConnectionError:
+            if attempt == retries:
+                raise
+            time.sleep(1)
+
+
 def score_customers(input_path, output_path, url, timeout, logger):
     df = pd.read_csv(input_path)
     df = df.drop(columns=[c for c in df.columns if c.startswith("Unnamed")])  # saved index column
     logger.info("Batch run started: %d customers from %s -> %s", len(df), input_path, url)
 
+    wait_for_api(url, logger)
     session = requests.Session()
     probabilities, predictions, statuses = [], [], []
     failures = 0
@@ -64,7 +91,7 @@ def score_customers(input_path, output_path, url, timeout, logger):
         customer = {col: to_json_value(val) for col, val in row.items() if col != "Churn"}
         customer_id = customer.get("customerID", i)
         try:
-            response = session.post(url, json={"customer": customer}, timeout=timeout)
+            response = post_with_retry(session, url, {"customer": customer}, timeout)
             if response.status_code != 200:
                 raise RuntimeError(f"HTTP {response.status_code}: {response.text[:200]}")
             body = response.json()
